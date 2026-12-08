@@ -5,7 +5,8 @@ import { Toolbar } from './components/Toolbar/Toolbar'
 import { useDocumentParser } from './hooks/useDocumentParser'
 import { useDocumentConfig } from './contexts/useDocumentConfig'
 import { parseGongwen, parseRichGongwen } from './parser'
-import { autoFixDocumentText, sanitizeText } from './utils/sanitize'
+import { cleanSourceText } from './utils/cleanSourceText'
+import { sanitizeText } from './utils/sanitize'
 import { astToStyledHtml, editorHtmlToPlainText, normalizeEditorHtml, restoreLegacySpacers } from './utils/richText'
 import { DRAFT_KEY, type DocumentDraft } from './utils/documentDraft'
 import { useDraftStorage } from './hooks/useDraftStorage'
@@ -40,7 +41,7 @@ function loadVersionSeq(currentBaseDate: string): number {
 }
 
 function formatSource(text: string, config: DocumentConfig) {
-  return astToStyledHtml(parseGongwen(sanitizeText(text, config.textFixOptions).text, { preserveEmptyLines: true }), config)
+  return astToStyledHtml(parseGongwen(sanitizeText(text, config.textFixOptions).text, { preserveEmptyLines: true, hasTitleNameDate: config.specialOptions.hasTitleNameDate }), config)
 }
 
 function App() {
@@ -156,16 +157,7 @@ function App() {
 
   const handleAutoFix = useCallback(() => {
     const { textFixOptions } = config
-    if (
-      !textFixOptions.convertEnglishPunctuation &&
-      !textFixOptions.removeRedundantSpaces &&
-      !textFixOptions.removeMeaninglessLineBreaks
-    ) {
-      setFixFeedback('高级设置中已关闭全部文本修复选项')
-      return
-    }
-
-    const result = autoFixDocumentText(text, textFixOptions)
+    const result = cleanSourceText(text, textFixOptions)
     if (result.text !== text && editedHtml !== null && !confirm('整理会按左侧最新文字重新排版，覆盖手工格式和位置。继续整理吗？')) return
     setText(result.text)
 
@@ -175,6 +167,7 @@ function App() {
     }
 
     const segments = []
+    if (result.markdownCount) segments.push(`Markdown 标记 ${result.markdownCount} 处`)
     if (result.punctuationCount > 0) segments.push(`标点 ${result.punctuationCount} 处`)
     if (result.whitespaceCount > 0) segments.push(`空格 ${result.whitespaceCount} 处`)
     if (result.lineBreakCount > 0) segments.push(`回车 ${result.lineBreakCount} 处`)
@@ -213,9 +206,13 @@ function App() {
             fixFeedback={fixFeedback}
             onTextCleanup={handleAutoFix}
             hasTitleNameDate={config.specialOptions.hasTitleNameDate}
-            onToggleHasTitleNameDate={(value) =>
+            onToggleHasTitleNameDate={(value) => {
+              if (editedHtml !== null) {
+                if (!confirm('重新识别姓名日期会按左侧最新文字重排全文，覆盖手工格式和位置。继续吗？')) return
+                setDraft({ text, editedHtml: null })
+              }
               updateConfig({ specialOptions: { hasTitleNameDate: value } })
-            }
+            }}
           />
         </div>
         <div className="app-preview">

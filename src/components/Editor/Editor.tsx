@@ -95,7 +95,7 @@ export const Editor = memo(function Editor({
             className="editor-action-btn"
             onClick={onTextCleanup}
             disabled={!canTextCleanup}
-            title="清理多余空行、空格和英文标点，衔接讲话稿分项与紧随其后的说明"
+            title="去除 Markdown 格式标记，清理多余空行、空格和英文标点，衔接讲话稿分项与紧随其后的说明"
           >
             整理原文
           </button>

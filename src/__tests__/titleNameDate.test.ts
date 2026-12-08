@@ -220,3 +220,23 @@ describe('「一是/二是/三是」识别为三级标题，加粗仅到第一�
     expect(html).toContain('a4-paragraph-inline">后续内容。</span>')
   })
 })
+
+describe('讲话稿题下只给姓名或日期', () => {
+  const title = '关于规范公文呈报与提升收文质效的业务交流发言'
+  for (const [line, role] of [['高纪山', 'a4-title-secondary'], ['2026年09月30日', 'a4-title-date']]) {
+    it(line + '独立居中，标题止于发言', () => {
+      const ast = parseGongwen(title + '\n' + line + '\n\n各位主任、同志们：\n大家好！')
+      expect(ast.title?.content).toBe(title)
+      const html = astToStyledHtml(ast, DEFAULT_CONFIG)
+      expect(html).toContain(role)
+      if (line === '高纪山') expect(html).not.toContain('class="a4-title-date"')
+      else expect(html).toContain('（2026年9月30日）')
+    })
+  }
+})
+
+it.each(['高纪山 2026 年 12 月 08 日', '高纪山（2026年12月8日）'])('识别同一行的姓名日期：%s', line => {
+  const ast = parseGongwen('业务交流发言\n' + line + '\n各位主任、同志们：\n大家好！')
+  expect(ast.title?.content).toBe('业务交流发言')
+  expect(astToStyledHtml(ast, DEFAULT_CONFIG)).toContain('（高纪山 2026年12月8日）')
+})

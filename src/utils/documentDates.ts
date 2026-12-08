@@ -18,7 +18,7 @@ export function formatShanghaiDocumentDate(now = new Date()): string {
 
 // 公文日期是日历值，不经过本地时区转换。
 export function normalizeDocumentDate(text: string): string | null {
-  const match = /^(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日$/.exec(text.trim())
+  const match = /^(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日$/.exec(text.trim())
   if (!match) return null
   const [, yearText, monthText, dayText] = match
   const year = Number(yearText)
@@ -44,13 +44,22 @@ export function ensureTitleDateParentheses(text: string): string {
 const PERSON_NAME = /^\p{Script=Han}{2,4}(?:[·・]\p{Script=Han}{1,6})?$/u
 const SPEECH_SALUTATION = /^(?:尊敬的|各位|同志们|大家).{0,45}[：:！!]$/
 
+const SPEECH_TITLE = /\n[—–-]|(?:发言稿?|讲话稿?|致辞|交流发言)$/u
+
+export function isSpeakerBeforeSalutation(title: string, candidate: string, next: string, enabled: boolean) {
+  return (enabled || SPEECH_TITLE.test(title)) && PERSON_NAME.test(candidate) &&
+    !/(?:发言|讲话|致辞|报告|通知|方案|体会|意见|总结|要求|措施|安排)$/.test(candidate) &&
+    SPEECH_SALUTATION.test(next)
+}
+
 export function readTitleByline(text: string): string | null {
   const wrapped = /^(?:（(.*)）|\((.*)\))$/.exec(text.trim())
-  if (!wrapped) return null
-  const match = /^(.+?)\s*(\d{4}年.*日)$/.exec((wrapped[1] ?? wrapped[2]).trim())
-  if (!match || !PERSON_NAME.test(match[1].trim())) return null
-  const date = normalizeDocumentDate(match[2])
-  return date ? `（${match[1].trim()} ${date}）` : null
+  const content = (wrapped ? wrapped[1] ?? wrapped[2] : text).trim()
+  // Without outer parentheses, require a separator between the name and date.
+  const match = (wrapped ? /^(.+?)\s*(\d{4}.*日)$/u : /^(.+?)(?:\s+|(?=[（(]))(.+)$/u).exec(content)
+  if (!match || !PERSON_NAME.test(match[1])) return null
+  const date = readTitleDate(match[2])
+  return date ? `（${match[1]} ${date}）` : null
 }
 
 export function getTitleMetadataIndices({ title, body }: GongwenAST, enabled: boolean, honorEditedLayout = true): { name: number; date: number; byline?: number } {
@@ -60,13 +69,18 @@ export function getTitleMetadataIndices({ title, body }: GongwenAST, enabled: bo
   if (honorEditedLayout && (editedName >= 0 || editedDate >= 0)) return { name: editedName, date: editedDate }
   if (!title) return none
   const name = body.findIndex((node) => node.content.trim() !== '')
-  if (name < 0 || (body[name].type !== NodeType.PARAGRAPH && body[name].type !== NodeType.SIGNATURE)) return none
+  if (name < 0) return none
   const nameText = body[name].content.trim()
-  const hasSpeechHeading = /\n[—–-]|(?:发言稿|交流发言)$/.test(title.content)
+  const hasSpeechHeading = SPEECH_TITLE.test(title.content)
   const hasSalutationAfter = (index: number) => {
     const next = body.find((node, i) => i > index && node.content.trim())
     return !!next && SPEECH_SALUTATION.test(next.content.trim())
   }
+  if (readTitleDate(nameText) && (enabled || hasSpeechHeading) && hasSalutationAfter(name))
+    return { ...none, date: name }
+  if (body[name].type !== NodeType.PARAGRAPH && body[name].type !== NodeType.SIGNATURE) return none
+  const nextText = body.slice(name + 1).find(node => node.content.trim())?.content.trim() ?? ''
+  if (isSpeakerBeforeSalutation(title.content, nameText, nextText, enabled)) return { ...none, name }
   if (readTitleByline(nameText) && (enabled || (hasSpeechHeading && hasSalutationAfter(name)))) {
     return { ...none, byline: name }
   }

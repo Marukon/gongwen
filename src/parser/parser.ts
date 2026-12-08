@@ -1,7 +1,7 @@
 import type { DocumentNode, GongwenAST, AttachmentNode } from '../types/ast'
 import { NodeType } from '../types/ast'
 import { detectNodeType, ATTACHMENT_RE, extractAttachmentItemsFromLine } from './matchers'
-import { normalizeDocumentDate, readTitleByline, readTitleDate } from '../utils/documentDates'
+import { isSpeakerBeforeSalutation, normalizeDocumentDate, readTitleByline, readTitleDate } from '../utils/documentDates'
 
 /** 不应被识别为发文机关署名的结尾标点 */
 const SIGNATURE_EXCLUDE_ENDINGS = ['。', '：', ':', '；', ';', '！', '!', '？', '?', '，', ',']
@@ -105,14 +105,14 @@ function endsWithGenre(text: string): boolean {
   return GONGWEN_GENRE_ENDINGS.some(genre => clean.endsWith(genre))
 }
 
-function isNameBeforeDate(lines: ParsedLineInput[], index: number): boolean {
+function isTitleBylineStart(lines: ParsedLineInput[], index: number, title: string, enabled: boolean): boolean {
   if (index >= lines.length) return false
   const text = lines[index].text.trim()
   if (text.length === 0 || text.length > 15) return false
   for (let next = index + 1; next < lines.length; next++) {
     const nextText = lines[next].text.trim()
     if (nextText.length === 0) continue
-    return readTitleDate(nextText) !== null
+    return readTitleDate(nextText) !== null || isSpeakerBeforeSalutation(title, text, nextText, enabled)
   }
   return false
 }
@@ -124,7 +124,7 @@ function isNameBeforeDate(lines: ParsedLineInput[], index: number): boolean {
  * - 可识别副标题行（以 —— 开头），作为副标题换行并入 title.content
  * 返回 title 与 body 循环起始下标 startIndex
  */
-function extractPreamble(lines: ParsedLineInput[]): { title: DocumentNode | null; startIndex: number } {
+function extractPreamble(lines: ParsedLineInput[], enabled: boolean): { title: DocumentNode | null; startIndex: number } {
   let i = 0
   while (i < lines.length && lines[i].text.trim().length === 0) i++
   if (i >= lines.length) {
@@ -209,7 +209,7 @@ function extractPreamble(lines: ParsedLineInput[]): { title: DocumentNode | null
       const t = raw.trim()
       if (isStructuralPreambleStop(t)) break
       if (isSubtitleLine(t)) break
-      if (isNameBeforeDate(lines, cursor)) break
+      if (isTitleBylineStart(lines, cursor, parts.join(''), enabled)) break
       if (!isTitleFragment(t)) break
       const merged = parts.join('') + t
       if (merged.length > TITLE_MERGED_MAX_LEN) break
@@ -437,12 +437,12 @@ function parseAttachment(
  *    - 当 DATE 位于末尾，且 DATE 前一个段落满足“短句 + 机关关键词”时改为 SIGNATURE
  *    - 当文末只有单位署名、没有 DATE 时，若末尾段落满足“短句 + 机关关键词”也改为 SIGNATURE
  */
-export function parseGongwen(text: string, options?: { preserveEmptyLines?: boolean }): GongwenAST {
+export function parseGongwen(text: string, options?: { preserveEmptyLines?: boolean; hasTitleNameDate?: boolean }): GongwenAST {
   const lines = text.split(/\r\n?|\n/).map((line, index) => ({ text: line, lineNumber: index + 1 }))
-  return parseParsedLines(lines, options?.preserveEmptyLines ?? false)
+  return parseParsedLines(lines, options?.preserveEmptyLines ?? false, false, options?.hasTitleNameDate)
 }
 
-export function parseParsedLines(lines: ParsedLineInput[], preserveEmptyLines = false, explicitLayout = false): GongwenAST {
+export function parseParsedLines(lines: ParsedLineInput[], preserveEmptyLines = false, explicitLayout = false, hasTitleNameDate = false): GongwenAST {
   let title: DocumentNode | null = null
   let startIndex = 0
   if (explicitLayout) {
@@ -459,7 +459,7 @@ export function parseParsedLines(lines: ParsedLineInput[], preserveEmptyLines = 
       titleLines,
     }
   } else {
-    ({ title, startIndex } = extractPreamble(lines))
+    ({ title, startIndex } = extractPreamble(lines, hasTitleNameDate))
   }
   const body: DocumentNode[] = []
 

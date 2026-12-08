@@ -282,7 +282,7 @@ export function astToStyledHtml(ast: GongwenAST, config: DocumentConfig): string
       html.push(paragraphHtml(line, 'a4-title'))
     })
     if (ast.body.length > 0) {
-      if (titleMetadata.name < 0 && titleMetadata.byline === undefined && ast.body[0].content !== '') {
+      if (titleMetadata.name < 0 && titleMetadata.date < 0 && titleMetadata.byline === undefined && ast.body[0].content !== '') {
         html.push('<p data-auto-space="title"><br></p>')
       }
     }
